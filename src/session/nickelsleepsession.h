@@ -17,7 +17,11 @@ public:
     bool eventFilter(QObject* object, QEvent* event) override;
 
 private:
-    void read();
+    void subscribe();
+    void readEvents();
+    void suspend();
+    void resume();
+
     RefreshScheduler* m_display;
     EvdevTouch* m_touch;
     EvdevButtons* m_buttons;
