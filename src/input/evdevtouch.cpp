@@ -51,14 +51,14 @@ EvdevTouch::EvdevTouch(const TouchOptions& options, const FBInkState& screenStat
             capabilities.pressure.maximum);
     }
 
-    m_touchDevice.reset(new QTouchDevice);
+    m_touchDevice = new QTouchDevice;
     m_touchDevice->setName(QStringLiteral("E-paper touchscreen"));
     m_touchDevice->setType(QTouchDevice::TouchScreen);
     m_touchDevice->setCapabilities(QTouchDevice::Position | QTouchDevice::Area);
     if (capabilities.pressure.hasRange()) {
         m_touchDevice->setCapabilities(m_touchDevice->capabilities() | QTouchDevice::Pressure);
     }
-    QWindowSystemInterface::registerTouchDevice(m_touchDevice.data());
+    QWindowSystemInterface::registerTouchDevice(m_touchDevice);
 
     m_notifier.reset(new QSocketNotifier(m_device.fd(), QSocketNotifier::Read, this));
     m_lifecycle = Lifecycle::Reading;
@@ -66,9 +66,11 @@ EvdevTouch::EvdevTouch(const TouchOptions& options, const FBInkState& screenStat
 }
 
 EvdevTouch::~EvdevTouch() {
-    if ((m_touchDevice != nullptr) &&
-        QWindowSystemInterface::isTouchDeviceRegistered(m_touchDevice.data())) {
-        QWindowSystemInterface::unregisterTouchDevice(m_touchDevice.data());
+    // Only early teardown leaves the device in Qt's registry.
+    if (m_touchDevice != nullptr &&
+        QWindowSystemInterface::isTouchDeviceRegistered(m_touchDevice)) {
+        QWindowSystemInterface::unregisterTouchDevice(m_touchDevice);
+        delete m_touchDevice;
     }
 }
 
@@ -129,7 +131,7 @@ void EvdevTouch::cancelTouch() {
     if (!m_touchActive) {
         return;
     }
-    QWindowSystemInterface::handleTouchCancelEvent(nullptr, m_touchDevice.data());
+    QWindowSystemInterface::handleTouchCancelEvent(nullptr, m_touchDevice);
     m_touchActive = false;
     emit touchActiveChanged(false);
 }
@@ -279,5 +281,5 @@ void EvdevTouch::reportFrame(const QVector<TouchContact>& contacts) {
                 point.normalPosition.y());
         }
     }
-    QWindowSystemInterface::handleTouchEvent(nullptr, m_touchDevice.data(), points);
+    QWindowSystemInterface::handleTouchEvent(nullptr, m_touchDevice, points);
 }

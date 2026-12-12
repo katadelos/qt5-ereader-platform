@@ -52,7 +52,8 @@ private:
     TouchDevice m_device;
     TouchDecoder m_decoder;
     QScopedPointer<QSocketNotifier> m_notifier;
-    QScopedPointer<QTouchDevice> m_touchDevice;
+    // Qt deletes registered devices before destroying the platform plugin.
+    QTouchDevice* m_touchDevice = nullptr;
     QSize m_screenSize;
     bool m_swapXY = false;
     bool m_mirrorX = false;
