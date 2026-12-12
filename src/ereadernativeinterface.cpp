@@ -1,185 +1,137 @@
 #include "ereaderintegration.h"
 #include "ereaderplatform.h"
 #include "ereaderplatformfunctions.h"
-#include "ereaderscreen.h"
+#include "refreshscheduler.h"
 
-#include <QtGui/private/qguiapplication_p.h>
-
-RefreshScheduler& EreaderIntegration::display() {
+namespace {
+RefreshScheduler* activeDisplay() {
     auto* integration =
-        static_cast<EreaderIntegration*>(QGuiApplicationPrivate::platformIntegration());
-    return *integration->m_primaryScreen->display();
+        dynamic_cast<EreaderIntegration*>(QGuiApplication::platformNativeInterface());
+    return integration != nullptr ? integration->display() : nullptr;
+}
 }
 
 QFunctionPointer EreaderIntegration::platformFunction(const QByteArray& function) const {
-    if (function == EreaderPlatformFunctions::setPaletteLevelsIdentifier()) {
-        return QFunctionPointer(setPaletteLevelsStatic);
-    }
-    if (function == EreaderPlatformFunctions::setInteractiveModeIdentifier()) {
-        return QFunctionPointer(setInteractiveModeStatic);
-    }
-    if (function == EreaderPlatformFunctions::setTypingModeIdentifier()) {
-        return QFunctionPointer(setTypingModeStatic);
-    }
-    if (function == EreaderPlatformFunctions::setInvertedIdentifier()) {
-        return QFunctionPointer(setInvertedStatic);
-    }
-    if (function == EreaderPlatformFunctions::canHardwareInvertIdentifier()) {
-        return QFunctionPointer(canHardwareInvertStatic);
-    }
-    if (function == EreaderPlatformFunctions::setRotationIdentifier()) {
-        return QFunctionPointer(setRotationStatic);
-    }
-    if (function == EreaderPlatformFunctions::requestQualityRefreshIdentifier()) {
-        return QFunctionPointer(requestQualityRefreshStatic);
-    }
-    if (function == EreaderPlatformFunctions::requestTransitionRefreshIdentifier()) {
-        return QFunctionPointer(requestTransitionRefreshStatic);
-    }
-    if (function == EreaderPlatformFunctions::requestFullRefreshIdentifier()) {
-        return QFunctionPointer(requestFullRefreshStatic);
-    }
-    if (function == EreaderPlatformFunctions::waitForRefreshIdentifier()) {
-        return QFunctionPointer(waitForRefreshStatic);
-    }
+    // Qt clients and libraries loading the C symbols use the same entry points.
+    using Api = EreaderPlatformFunctions;
 
-    if (function == EreaderPlatformFunctions::setKeyboardRegionsIdentifier()) {
-        return QFunctionPointer(setKeyboardRegionsStatic);
-    }
-    if (function == EreaderPlatformFunctions::keyboardFrameIdentifier()) {
-        return QFunctionPointer(keyboardFrameStatic);
-    }
-    if (function == EreaderPlatformFunctions::keyboardRegionReadyIdentifier()) {
-        return QFunctionPointer(keyboardRegionReadyStatic);
-    }
-    if (function == EreaderPlatformFunctions::keyboardFeedbackDelayIdentifier()) {
-        return QFunctionPointer(keyboardFeedbackDelayStatic);
-    }
+    struct Entry {
+        QByteArray name;
+        QFunctionPointer address;
+    };
 
+    static const Entry functions[] = {
+        {Api::setPaletteLevelsIdentifier(), QFunctionPointer(ereader_set_palette_levels)},
+        {Api::setInteractiveModeIdentifier(), QFunctionPointer(ereader_set_interactive_mode)},
+        {Api::setTypingModeIdentifier(), QFunctionPointer(ereader_set_typing_mode)},
+        {Api::setInvertedIdentifier(), QFunctionPointer(ereader_set_inverted)},
+        {Api::canHardwareInvertIdentifier(), QFunctionPointer(ereader_can_hw_invert)},
+        {Api::setRotationIdentifier(), QFunctionPointer(ereader_set_rotation)},
+        {Api::requestQualityRefreshIdentifier(), QFunctionPointer(ereader_request_quality_refresh)},
+        {Api::requestTransitionRefreshIdentifier(),
+         QFunctionPointer(ereader_request_transition_refresh)},
+        {Api::requestFullRefreshIdentifier(), QFunctionPointer(ereader_request_full_refresh)},
+        {Api::waitForRefreshIdentifier(), QFunctionPointer(ereader_wait_for_refresh)},
+        {Api::setKeyboardRegionsIdentifier(), QFunctionPointer(ereader_set_keyboard_regions)},
+        {Api::keyboardFrameIdentifier(), QFunctionPointer(ereader_keyboard_frame)},
+        {Api::keyboardRegionReadyIdentifier(), QFunctionPointer(ereader_keyboard_region_ready)},
+        {Api::keyboardFeedbackDelayIdentifier(), QFunctionPointer(ereader_keyboard_feedback_delay)},
+    };
+    for (const auto& entry : functions) {
+        if (entry.name == function) {
+            return entry.address;
+        }
+    }
     return nullptr;
 }
 
-void EreaderIntegration::setPaletteLevelsStatic(int levels) {
-    display().setPaletteLevels(levels);
+void ereader_set_palette_levels(int levels) {
+    if (auto* display = activeDisplay()) {
+        display->setPaletteLevels(levels);
+    }
 }
 
-void EreaderIntegration::setInteractiveModeStatic(bool active) {
-    display().setInteractiveMode(active);
+void ereader_set_interactive_mode(bool active) {
+    if (auto* display = activeDisplay()) {
+        display->setInteractiveMode(active);
+    }
 }
 
-void EreaderIntegration::setInvertedStatic(bool enabled) {
-    display().setInverted(enabled);
+void ereader_set_typing_mode(bool active) {
+    if (auto* display = activeDisplay()) {
+        display->setTypingMode(active);
+    }
 }
 
-void EreaderIntegration::setTypingModeStatic(bool active) {
-    display().setTypingMode(active);
+void ereader_set_inverted(bool enabled) {
+    if (auto* display = activeDisplay()) {
+        display->setInverted(enabled);
+    }
 }
 
-bool EreaderIntegration::canHardwareInvertStatic() {
-    return display().canHardwareInvert();
+bool ereader_can_hw_invert() {
+    const auto* display = activeDisplay();
+    return display != nullptr && display->canHardwareInvert();
 }
 
-bool EreaderIntegration::setRotationStatic(int degrees) {
-    return display().setRotation(degrees);
+bool ereader_set_rotation(int degrees) {
+    auto* display = activeDisplay();
+    return display != nullptr && display->setRotation(degrees);
 }
 
-void EreaderIntegration::requestQualityRefreshStatic(int left, int top, int width, int height) {
-    display().requestQualityRefresh(QRect(left, top, width, height));
+void ereader_request_quality_refresh(int left, int top, int width, int height) {
+    if (auto* display = activeDisplay()) {
+        display->requestQualityRefresh(QRect(left, top, width, height));
+    }
 }
 
-void EreaderIntegration::requestFullRefreshStatic() {
-    display().requestFullRefresh();
+void ereader_request_full_refresh() {
+    if (auto* display = activeDisplay()) {
+        display->requestFullRefresh();
+    }
 }
 
-void EreaderIntegration::requestTransitionRefreshStatic(bool inverted) {
-    display().requestTransitionRefresh(inverted);
+void ereader_request_transition_refresh(bool inverted) {
+    if (auto* display = activeDisplay()) {
+        display->requestTransitionRefresh(inverted);
+    }
 }
 
-bool EreaderIntegration::waitForRefreshStatic() {
-    return display().waitForRefresh();
+bool ereader_wait_for_refresh() {
+    auto* display = activeDisplay();
+    return display != nullptr && display->waitForRefresh();
 }
 
-extern "C" Q_DECL_EXPORT void ereader_set_palette_levels(int levels) {
-    EreaderPlatformFunctions::setPaletteLevels(levels);
-}
-
-extern "C" Q_DECL_EXPORT void ereader_set_interactive_mode(bool active) {
-    EreaderPlatformFunctions::setInteractiveMode(active);
-}
-
-extern "C" Q_DECL_EXPORT void ereader_set_inverted(bool enabled) {
-    EreaderPlatformFunctions::setInverted(enabled);
-}
-
-extern "C" Q_DECL_EXPORT void ereader_set_typing_mode(bool active) {
-    EreaderPlatformFunctions::setTypingMode(active);
-}
-
-extern "C" Q_DECL_EXPORT bool ereader_can_hw_invert() {
-    return EreaderPlatformFunctions::canHardwareInvert();
-}
-
-extern "C" Q_DECL_EXPORT bool ereader_set_rotation(int degrees) {
-    return EreaderPlatformFunctions::setRotation(degrees);
-}
-
-extern "C" Q_DECL_EXPORT void
-ereader_request_quality_refresh(int left, int top, int width, int height) {
-    EreaderPlatformFunctions::requestQualityRefresh(left, top, width, height);
-}
-
-extern "C" Q_DECL_EXPORT void ereader_request_full_refresh() {
-    EreaderPlatformFunctions::requestFullRefresh();
-}
-
-extern "C" Q_DECL_EXPORT void ereader_request_transition_refresh(bool inverted) {
-    EreaderPlatformFunctions::requestTransitionRefresh(inverted);
-}
-
-extern "C" Q_DECL_EXPORT bool ereader_wait_for_refresh() {
-    return EreaderPlatformFunctions::waitForRefresh();
-}
-
-void EreaderIntegration::setKeyboardRegionsStatic(const int* rectangles, int count) {
-    if (count < 0 || (count > 0 && (rectangles == nullptr))) {
+void ereader_set_keyboard_regions(const int* rectangles, int count) {
+    auto* display = activeDisplay();
+    if (display == nullptr) {
+        return;
+    }
+    if (count < 0 || (count > 0 && rectangles == nullptr)) {
         qWarning("ereader: invalid keyboard region array");
         return;
     }
     QVector<QRect> regions;
     regions.reserve(count);
-    for (int i = 0; i < count; ++i) {
-        const int* rectangle = rectangles + qsizetype(i) * 4;
-        regions.append(QRect(rectangle[0], rectangle[1], rectangle[2], rectangle[3]));
+    for (int index = 0; index < count; ++index) {
+        const int* rect = rectangles + qsizetype(index) * 4;
+        regions.append(QRect(rect[0], rect[1], rect[2], rect[3]));
     }
-    display().setKeyboardRegions(regions);
+    display->setKeyboardRegions(regions);
 }
 
-quint64 EreaderIntegration::keyboardFrameStatic() {
-    return display().keyboardFrame();
+quint64 ereader_keyboard_frame() {
+    const auto* display = activeDisplay();
+    return display != nullptr ? display->keyboardFrame() : 0;
 }
 
-bool EreaderIntegration::keyboardRegionReadyStatic(
-    int left, int top, int width, int height, quint64 frame) {
-    return display().keyboardRegionReady(QRect(left, top, width, height), frame);
+bool ereader_keyboard_region_ready(int left, int top, int width, int height, quint64 frame) {
+    const auto* display = activeDisplay();
+    return display != nullptr &&
+           display->keyboardRegionReady(QRect(left, top, width, height), frame);
 }
 
-int EreaderIntegration::keyboardFeedbackDelayStatic() {
-    return display().keyboardFeedbackDelay();
-}
-
-extern "C" Q_DECL_EXPORT void ereader_set_keyboard_regions(const int* rectangles, int count) {
-    EreaderPlatformFunctions::setKeyboardRegions(rectangles, count);
-}
-
-extern "C" Q_DECL_EXPORT quint64 ereader_keyboard_frame() {
-    return EreaderPlatformFunctions::keyboardFrame();
-}
-
-extern "C" Q_DECL_EXPORT bool
-ereader_keyboard_region_ready(int left, int top, int width, int height, quint64 frame) {
-    return EreaderPlatformFunctions::keyboardRegionReady(left, top, width, height, frame);
-}
-
-extern "C" Q_DECL_EXPORT int ereader_keyboard_feedback_delay() {
-    return EreaderPlatformFunctions::keyboardFeedbackDelay();
+int ereader_keyboard_feedback_delay() {
+    const auto* display = activeDisplay();
+    return display != nullptr ? display->keyboardFeedbackDelay() : 0;
 }

@@ -24,8 +24,7 @@ public:
 
     static int keyboardFeedbackDelay() {
         using Function = int (*)();
-        const auto function = reinterpret_cast<Function>(
-            QGuiApplication::platformFunction(keyboardFeedbackDelayIdentifier()));
+        const auto function = resolve<Function>(keyboardFeedbackDelayIdentifier());
         return (function != nullptr) ? function() : 0;
     }
 
@@ -35,9 +34,8 @@ public:
 
     static bool keyboardRegionReady(int left, int top, int width, int height, quint64 frame) {
         using Function = bool (*)(int, int, int, int, quint64);
-        const auto function = reinterpret_cast<Function>(
-            QGuiApplication::platformFunction(keyboardRegionReadyIdentifier()));
-        return (function != nullptr) ? function(left, top, width, height, frame) : false;
+        const auto function = resolve<Function>(keyboardRegionReadyIdentifier());
+        return function != nullptr && function(left, top, width, height, frame);
     }
 
     static QByteArray keyboardFrameIdentifier() {
@@ -46,8 +44,7 @@ public:
 
     static quint64 keyboardFrame() {
         using Function = quint64 (*)();
-        const auto function = reinterpret_cast<Function>(
-            QGuiApplication::platformFunction(keyboardFrameIdentifier()));
+        const auto function = resolve<Function>(keyboardFrameIdentifier());
         return (function != nullptr) ? function() : 0;
     }
 
@@ -57,9 +54,7 @@ public:
 
     static void setKeyboardRegions(const int* rectangles, int count) {
         using Function = void (*)(const int*, int);
-        const auto function = reinterpret_cast<Function>(
-            QGuiApplication::platformFunction(setKeyboardRegionsIdentifier()));
-        if (function != nullptr) {
+        if (const auto function = resolve<Function>(setKeyboardRegionsIdentifier())) {
             function(rectangles, count);
         }
     }
@@ -69,9 +64,7 @@ public:
     }
 
     static void setPaletteLevels(int levels) {
-        const auto function = reinterpret_cast<PaletteAction>(
-            QGuiApplication::platformFunction(setPaletteLevelsIdentifier()));
-        if (function != nullptr) {
+        if (const auto function = resolve<PaletteAction>(setPaletteLevelsIdentifier())) {
             function(levels);
         }
     }
@@ -81,9 +74,7 @@ public:
     }
 
     static void setInteractiveMode(bool active) {
-        const auto function = reinterpret_cast<InteractiveAction>(
-            QGuiApplication::platformFunction(setInteractiveModeIdentifier()));
-        if (function != nullptr) {
+        if (const auto function = resolve<InteractiveAction>(setInteractiveModeIdentifier())) {
             function(active);
         }
     }
@@ -93,9 +84,7 @@ public:
     }
 
     static void setTypingMode(bool active) {
-        const auto function = reinterpret_cast<TypingAction>(
-            QGuiApplication::platformFunction(setTypingModeIdentifier()));
-        if (function != nullptr) {
+        if (const auto function = resolve<TypingAction>(setTypingModeIdentifier())) {
             function(active);
         }
     }
@@ -105,8 +94,7 @@ public:
     }
 
     static bool canHardwareInvert() {
-        const auto function = reinterpret_cast<HardwareInversionCapability>(
-            QGuiApplication::platformFunction(canHardwareInvertIdentifier()));
+        const auto function = resolve<HardwareInversionCapability>(canHardwareInvertIdentifier());
         return (function != nullptr) && function();
     }
 
@@ -115,9 +103,7 @@ public:
     }
 
     static void setInverted(bool enabled) {
-        const auto function = reinterpret_cast<InvertedAction>(
-            QGuiApplication::platformFunction(setInvertedIdentifier()));
-        if (function != nullptr) {
+        if (const auto function = resolve<InvertedAction>(setInvertedIdentifier())) {
             function(enabled);
         }
     }
@@ -129,9 +115,8 @@ public:
     // Clockwise degrees from clockwise landscape: 0, 90, 180 or 270.
     // Upright portrait is 270. Invalid values return false.
     static bool setRotation(int degrees) {
-        const auto function = reinterpret_cast<RotationAction>(
-            QGuiApplication::platformFunction(setRotationIdentifier()));
-        return (function != nullptr) ? function(degrees) : false;
+        const auto function = resolve<RotationAction>(setRotationIdentifier());
+        return function != nullptr && function(degrees);
     }
 
     static QByteArray requestQualityRefreshIdentifier() {
@@ -139,9 +124,8 @@ public:
     }
 
     static void requestQualityRefresh(int left, int top, int width, int height) {
-        const auto function = reinterpret_cast<QualityRefreshAction>(
-            QGuiApplication::platformFunction(requestQualityRefreshIdentifier()));
-        if (function != nullptr) {
+        if (const auto function =
+                resolve<QualityRefreshAction>(requestQualityRefreshIdentifier())) {
             function(left, top, width, height);
         }
     }
@@ -151,9 +135,8 @@ public:
     }
 
     static void requestTransitionRefresh(bool inverted) {
-        const auto function = reinterpret_cast<TransitionRefreshAction>(
-            QGuiApplication::platformFunction(requestTransitionRefreshIdentifier()));
-        if (function != nullptr) {
+        if (const auto function =
+                resolve<TransitionRefreshAction>(requestTransitionRefreshIdentifier())) {
             function(inverted);
         }
     }
@@ -163,9 +146,7 @@ public:
     }
 
     static void requestFullRefresh() {
-        const auto function = reinterpret_cast<FullRefreshAction>(
-            QGuiApplication::platformFunction(requestFullRefreshIdentifier()));
-        if (function != nullptr) {
+        if (const auto function = resolve<FullRefreshAction>(requestFullRefreshIdentifier())) {
             function();
         }
     }
@@ -176,9 +157,13 @@ public:
 
     // Wait for submitted updates and finish an in-flight clear. Queued Qt paints are not flushed.
     static bool waitForRefresh() {
-        const auto function = reinterpret_cast<WaitForRefreshAction>(
-            QGuiApplication::platformFunction(waitForRefreshIdentifier()));
-        return (function != nullptr) ? function() : false;
+        const auto function = resolve<WaitForRefreshAction>(waitForRefreshIdentifier());
+        return function != nullptr && function();
+    }
+
+private:
+    template <typename Function> static Function resolve(const QByteArray& identifier) {
+        return reinterpret_cast<Function>(QGuiApplication::platformFunction(identifier));
     }
 };
 

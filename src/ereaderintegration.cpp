@@ -15,7 +15,7 @@
 #include <qpa/qwindowsysteminterface.h>
 
 EreaderIntegration::EreaderIntegration(const PlatformOptions& options)
-    : m_options(options), m_primaryScreen(new EreaderScreen(options)),
+    : m_touchOptions(options.touch), m_primaryScreen(new EreaderScreen(options)),
       m_fontDb(new QGenericUnixFontDatabase), m_services(new QGenericUnixServices) {}
 
 EreaderIntegration::~EreaderIntegration() {
@@ -26,37 +26,44 @@ EreaderIntegration::~EreaderIntegration() {
     }
 }
 
+RefreshScheduler* EreaderIntegration::display() const {
+    return m_primaryScreen.isNull() ? nullptr : m_primaryScreen->display();
+}
+
 void EreaderIntegration::initialize() {
     if (m_primaryScreen->initialize()) {
         QWindowSystemInterface::handleScreenAdded(m_primaryScreen.data());
         m_screenRegistered = true;
-        auto* display = m_primaryScreen->display();
-        auto* touch = new EvdevTouch(m_options.touch, display->framebufferState(), this);
-        QObject::connect(
-            display, &RefreshScheduler::framebufferChanged, touch, &EvdevTouch::setScreenState);
-        QObject::connect(
-            touch,
-            &EvdevTouch::aboutToReadTouch,
-            display,
-            &RefreshScheduler::synchronizeFramebuffer);
-        QObject::connect(
-            touch, &EvdevTouch::touchActiveChanged, display, &RefreshScheduler::setInteractiveMode);
-        auto* buttons = new EvdevButtons(display->framebufferState(), this);
-        QObject::connect(
-            display, &RefreshScheduler::framebufferChanged, buttons, &EvdevButtons::setScreenState);
-        QObject::connect(
-            buttons,
-            &EvdevButtons::aboutToReadButtons,
-            display,
-            &RefreshScheduler::synchronizeFramebuffer);
-        if ((qgetenv("K2_STOCK_DISPLAY") == "nickel") && qgetenv("K2_ALLOW_SLEEP") == "1") {
-            new NickelSleepSession(display, touch, buttons, this);
-        }
+        initializeInput();
     } else {
         qWarning("ereader: failed to initialize framebuffer screen");
     }
-
     m_inputContext.reset(QPlatformInputContextFactory::create());
+}
+
+void EreaderIntegration::initializeInput() {
+    auto* scheduler = display();
+    const auto& state = scheduler->framebufferState();
+    auto* touch = new EvdevTouch(m_touchOptions, state, this);
+    auto* buttons = new EvdevButtons(state, this);
+
+    QObject::connect(
+        scheduler, &RefreshScheduler::framebufferChanged, touch, &EvdevTouch::setScreenState);
+    QObject::connect(
+        scheduler, &RefreshScheduler::framebufferChanged, buttons, &EvdevButtons::setScreenState);
+    QObject::connect(
+        touch, &EvdevTouch::aboutToReadTouch, scheduler, &RefreshScheduler::synchronizeFramebuffer);
+    QObject::connect(
+        buttons,
+        &EvdevButtons::aboutToReadButtons,
+        scheduler,
+        &RefreshScheduler::synchronizeFramebuffer);
+    QObject::connect(
+        touch, &EvdevTouch::touchActiveChanged, scheduler, &RefreshScheduler::setInteractiveMode);
+
+    if (qgetenv("K2_STOCK_DISPLAY") == "nickel" && qgetenv("K2_ALLOW_SLEEP") == "1") {
+        new NickelSleepSession(scheduler, touch, buttons, this);
+    }
 }
 
 bool EreaderIntegration::hasCapability(QPlatformIntegration::Capability cap) const {
@@ -91,8 +98,4 @@ QPlatformServices* EreaderIntegration::services() const {
 
 QPlatformNativeInterface* EreaderIntegration::nativeInterface() const {
     return const_cast<EreaderIntegration*>(this);
-}
-
-QList<QPlatformScreen*> EreaderIntegration::screens() const {
-    return {m_primaryScreen.data()};
 }
