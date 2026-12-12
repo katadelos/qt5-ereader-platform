@@ -20,6 +20,7 @@ LIBS += -L$$FBINK_STAGING_DIR/lib -lfbink
 SOURCES = src/display/displaybuffer.cpp \
     src/display/ereaderscreen.cpp \
     src/display/framebuffer.cpp \
+    src/display/keyboardfeedback.cpp \
     src/display/refreshpolicy.cpp \
     src/display/refreshfence.cpp \
     src/display/refreshscheduler.cpp \
@@ -38,6 +39,7 @@ SOURCES = src/display/displaybuffer.cpp \
 HEADERS = src/display/displaybuffer.h \
     src/display/ereaderscreen.h \
     src/display/framebuffer.h \
+    src/display/keyboardfeedback.h \
     src/display/refreshpolicy.h \
     src/display/refreshfence.h \
     src/display/refreshscheduler.h \
