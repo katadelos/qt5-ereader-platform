@@ -28,12 +28,14 @@ bool EreaderScreen::initialize() {
 }
 
 QRegion EreaderScreen::doRedraw() {
+    if (!m_display.suspended() && !m_display.synchronizeFramebuffer()) {
+        return {};
+    }
+    // Keep Qt's compositor current even while Nickel owns the framebuffer.
+    QRegion touched = QFbScreen::doRedraw();
     if (m_display.suspended()) {
-        QFbScreen::doRedraw();
         return {};
     }
-    if (!m_display.synchronizeFramebuffer()) {
-        return {};
-    }
-    return m_display.redraw(QFbScreen::doRedraw());
+    m_display.redraw(touched);
+    return touched;
 }

@@ -18,6 +18,7 @@ public:
     bool initialize(const PlatformOptions& options);
     int inspect(FBInkState& state, bool& changed);
     int adopt(const FBInkState& state);
+    static bool validRotation(int degrees);
     int setRotation(int degrees);
     int submitUpdate(const QRect& region, WFM_MODE_INDEX_T waveform, bool flashing, bool inverted);
     int write(const QImage& image, const QRegion& region, bool inverted);

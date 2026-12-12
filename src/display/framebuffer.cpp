@@ -165,11 +165,15 @@ int Framebuffer::adopt(const FBInkState& state) {
     return 0;
 }
 
+bool Framebuffer::validRotation(int degrees) {
+    return degrees >= 0 && degrees <= 3 * QuarterTurnDegrees && degrees % QuarterTurnDegrees == 0;
+}
+
 int Framebuffer::setRotation(int degrees) {
     if (!isValid()) {
         return -ENODEV;
     }
-    if (degrees < 0 || degrees > 3 * QuarterTurnDegrees || degrees % QuarterTurnDegrees != 0) {
+    if (!validRotation(degrees)) {
         return -EINVAL;
     }
     // The API measures clockwise from landscape; upright portrait is 270.

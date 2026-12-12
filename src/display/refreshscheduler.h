@@ -2,6 +2,7 @@
 
 #include "displaybuffer.h"
 #include "framebuffer.h"
+#include "keyboardfeedback.h"
 #include "platformarguments.h"
 #include "refreshfence.h"
 #include "refreshpolicy.h"
@@ -9,12 +10,6 @@
 #include <QElapsedTimer>
 #include <QObject>
 #include <QTimer>
-
-enum class SubmitStatus : quint8 {
-    Submitted,
-    Deferred,
-    Failed
-};
 
 class RefreshScheduler : public QObject {
     // Qt declares short parameter names in this macro.
@@ -24,7 +19,7 @@ public:
     RefreshScheduler(const PlatformOptions& options, const QImage& composite);
     ~RefreshScheduler() override;
     bool initialize();
-    QRegion redraw(const QRegion& touched);
+    void redraw(const QRegion& touched);
 
     bool suspended() const {
         return m_lifecycle != Lifecycle::Active;
@@ -32,11 +27,17 @@ public:
 
     void setPaletteLevels(int levels);
     void setInteractiveMode(bool active);
-    void setTypingMode(bool active);
-    void setKeyboardRegions(const QVector<QRect>& regions);
+
+    void setTypingMode(bool active) {
+        m_keyboard.setActive(active);
+    }
+
+    void setKeyboardRegions(const QVector<QRect>& regions) {
+        m_keyboard.setRegions(regions);
+    }
 
     quint64 keyboardFrame() const {
-        return m_keyboard.frame;
+        return m_frame;
     }
 
     bool keyboardRegionReady(const QRect& region, quint64 frame) const;
@@ -75,174 +76,113 @@ private:
         Suspended,
         Failed
     };
-    enum class InteractionPhase : quint8 {
-        Idle,
-        Active,
-        Settling,
-        // A framebuffer change ended interaction while its final damage was flushing.
-        Draining
+
+    enum class FrameKind : quint8 {
+        Redraw,
+        Typing,
+        Forced
     };
 
-    struct RefreshWork {
-        // Pending retains intent without a wakeup, including while suspended.
-        // The other pending phases name who will wake this work next.
-        enum class Phase : quint8 {
-            Idle,
-            Pending,
-            Scheduled,
-            AwaitingFence,
-            AwaitingComposition
-        };
-
-        bool pending() const {
-            return phase != Phase::Idle;
-        }
-
-        bool scheduled() const {
-            return phase == Phase::Scheduled;
-        }
-
-        void request();
-        void addDamage(const QRegion& region);
-        QRegion takeDamage();
-        void schedule(int delay);
-        void pause();
-        void clear();
-
-        QTimer timer;
-        QRegion damage;
-        Phase phase = Phase::Idle;
-    };
-    enum class FullRefreshMode : quint8 {
-        None,
-        Transition,
-        Clear
-    };
     enum class ScenePhase : quint8 {
         Ready,
         AwaitingComposition,
         AwaitingSubmission
     };
-    enum class ClearPhase : quint8 {
-        Idle,
-        AwaitingWhite
-    };
-    enum class KeyboardPhase : quint8 {
-        Disabled,
-        AwaitingComposition,
-        AwaitingSubmission,
-        Ready
-    };
 
-    struct KeyboardFeedback {
-        KeyboardPhase phase = KeyboardPhase::Disabled;
-        QVector<QRect> regions;
-        quint64 frame = 0;
-        QElapsedTimer lastTextSubmit;
+    // Only an explicit clear drives the panel to white. Once INIT has been
+    // submitted, the next write must restore the whole scene.
+    enum class ForcedRefresh : quint8 {
+        Region,
+        Transition,
+        Clear,
+        Restore
     };
 
-    struct RefreshRequest {
-        QRect region;
-        WFM_MODE_INDEX_T waveform = WFM_GC16;
-        bool flashing = false;
-        bool cleanScene = false;
-        bool typingScene = false;
+    // Damage survives a busy driver. An idle timer with pending damage
+    // means composition or a fence will wake this queue via resumePending().
+    struct PendingRefresh {
+        PendingRefresh();
+
+        bool pending() const {
+            return !damage.isEmpty();
+        }
+
+        void queue(const QRegion& region, int delayMs);
+        void resume(int delayMs = 0);
+        void clear();
+
+        QTimer timer;
+        QRegion damage;
     };
-
-    bool interactive() const {
-        return m_interactionPhase == InteractionPhase::Active ||
-               m_interactionPhase == InteractionPhase::Settling;
-    }
-
-    bool settling() const {
-        return m_interactionPhase == InteractionPhase::Settling ||
-               m_interactionPhase == InteractionPhase::Draining;
-    }
-
-    bool typing() const {
-        return m_keyboard.phase != KeyboardPhase::Disabled;
-    }
-
-    bool initialTypingFrame() const {
-        return m_keyboard.phase == KeyboardPhase::AwaitingComposition ||
-               m_keyboard.phase == KeyboardPhase::AwaitingSubmission;
-    }
-
-    bool frameNeedsComposition() const {
-        return m_scenePhase == ScenePhase::AwaitingComposition;
-    }
-
-    bool sceneRefreshPending() const {
-        return m_scenePhase != ScenePhase::Ready || m_touchCSceneCleanPending ||
-               initialTypingFrame();
-    }
-
-    SubmitStatus deferredStatus() const {
-        return m_lifecycle == Lifecycle::Failed ? SubmitStatus::Failed : SubmitStatus::Deferred;
-    }
-
-    SubmitStatus fail(const char* operation, int error);
-    void stopRefreshTimers();
-    void resumePending();
-    void connectWork(RefreshWork& work, void (RefreshScheduler::*flush)());
-    void retry(RefreshWork& work, int delay, SubmitStatus result);
-    bool drainRefreshes();
-    void prepareFramebufferChange();
-    bool adoptFramebuffer();
-    void configureRefreshPolicy();
-    void queueInteractiveRefresh(const QRegion& changed);
-    bool typingSourceBusy(const QRect& update, QVector<uint32_t>& hazards) const;
-    void performPaletteRefresh();
-    void flushPendingPartial();
-    SubmitStatus flushTypingUpdates(const QRegion& pending);
-    SubmitStatus sendTypingBatch(const QVector<QRect>& updates);
-    void flushPendingQuality();
-    void flushForcedQuality();
-    void scheduleInteractiveSettle();
-    void performInteractiveSettle();
-    void recordPartialChanges(const QRegion& region);
-    bool refreshReady(UpdateFence fence);
-    RefreshRequest planUpdate(const QRect& region, WFM_MODE_INDEX_T waveform, bool flashing) const;
-    void commitUpdate(const RefreshRequest& request);
-    SubmitStatus submitOutputUpdate(
-        const QRect& region, WFM_MODE_INDEX_T waveform, bool flashing, UpdateFence fence);
-    SubmitStatus submitFullClear();
-    void scheduleAdaptiveClean();
-    void performAdaptiveClean();
-    void resetCleaningDebt();
-    SubmitStatus sendUpdate(const QRect& region, WFM_MODE_INDEX_T waveform, bool flashing);
 
     QRect geometry() const {
-        return m_geometry;
+        return m_framebuffer.geometry();
     }
+
+    bool needsComposition() const {
+        return m_scene == ScenePhase::AwaitingComposition || m_keyboard.needsComposition();
+    }
+
+    bool needsFullFrame() const {
+        return m_scene != ScenePhase::Ready || m_keyboard.needsFullFrame();
+    }
+
+    bool restoring() const {
+        return m_forcedMode == ForcedRefresh::Restore;
+    }
+
+    bool fail(const char* operation, int error);
+    bool drainRefreshes();
+    void cancelPending();
+    void configureRefreshPolicy();
+    bool adoptFramebuffer(const FBInkState& state);
+
+    void retry(PendingRefresh& work, int delayMs);
+    void resumePending();
+    void queueFeedback(const QRegion& changed);
+    void settleInteraction();
+    void flushFeedback();
+    void flushRedraw();
+    bool flushDamage(PendingRefresh& work, int retryMs);
+    void flushTyping();
+    bool sendTypingBatch(const QVector<QRect>& updates);
+
+    void queueFullRefresh(ForcedRefresh mode);
+    void flushForcedRefresh();
+    void flushPalette();
+    void flushCleaning();
+    int cleaningDelayMs() const;
+
+    bool fenceReady(UpdateFence fence);
+    bool prepareFrame(FrameKind kind = FrameKind::Redraw);
+    bool submitFrame(const QRect& region, bool flashing);
+    bool submitWhite();
+    bool sendUpdate(const QRect& region, WFM_MODE_INDEX_T waveform, bool flashing);
+    void recordSubmission(const QRect& region);
 
     Framebuffer m_framebuffer;
     DisplayBuffer m_buffer;
     RefreshFence m_fence;
-    QRect m_geometry;
-    QSizeF m_physicalSize;
-    PlatformOptions m_options;
-    bool m_debug;
+    const PlatformOptions m_options;
+    RefreshPolicy m_policy;
     Lifecycle m_lifecycle = Lifecycle::Active;
     QTimer m_orientationTimer;
-    RefreshWork m_paletteRefresh;
-    RefreshWork m_partialRefresh;
-    RefreshWork m_qualityRefresh;
-    RefreshWork m_forcedQualityRefresh;
-    QTimer m_interactiveSettleTimer;
-    QTimer m_completionDrainTimer;
-    QElapsedTimer m_lastPartialSubmit;
-    KeyboardFeedback m_keyboard;
-    bool m_submittingBatch = false;
-    InteractionPhase m_interactionPhase = InteractionPhase::Idle;
-    ScenePhase m_scenePhase = ScenePhase::Ready;
-    FullRefreshMode m_fullRefreshMode = FullRefreshMode::None;
-    ClearPhase m_clearPhase = ClearPhase::Idle;
+    ScenePhase m_scene = ScenePhase::Ready;
     bool m_inverted = false;
-    RefreshPolicy m_policy;
-    bool m_touchCSceneCleanPending = false;
-    quint64 m_changedPixelsSinceClean = 0;
-    QVector<quint8> m_pixelDebt;
-    RefreshWork m_adaptiveClean;
+    quint64 m_frame = 0;
+
+    PendingRefresh m_redraw;
+    PendingRefresh m_feedback;
+    bool m_interactive = false;
+    QTimer m_settleTimer;
+    QElapsedTimer m_lastFeedback;
+    KeyboardFeedback m_keyboard;
+    QTimer m_completionDrainTimer;
+
+    PendingRefresh m_forced;
+    ForcedRefresh m_forcedMode = ForcedRefresh::Region;
+    PendingRefresh m_palette;
+    PendingRefresh m_cleaning;
+    CleaningDebt m_debt;
     QElapsedTimer m_cleanCooldown;
 };
