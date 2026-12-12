@@ -6,8 +6,6 @@
 #include <QSize>
 #include <QStringList>
 
-struct input_event;
-
 // Owns the input descriptor and queries kernel state. No Qt event delivery.
 class TouchDevice {
 public:
@@ -15,9 +13,6 @@ public:
     bool open(const QString& device, const QSize& screenSize, bool swapXY);
     bool synchronize(TouchSnapshot& snapshot);
     bool setGrabbed(bool grabbed) const;
-    // Returns event count, zero when drained, or a negative errno on failure.
-    int readEvents(input_event* events, int capacity) const;
-    bool discardEvents() const;
 
     void close() {
         m_fd.reset();
@@ -32,9 +27,9 @@ public:
     }
 
 private:
-    bool synchronizeSingleTouch(TouchSnapshot& snapshot);
+    bool synchronizeSingleTouch(TouchSnapshot& snapshot) const;
     bool synchronizeSlots(TouchSnapshot& snapshot);
-    bool synchronizeObservedSlots(TouchSnapshot& snapshot, int currentSlot);
+    bool synchronizeTouchKey(TouchSnapshot& snapshot) const;
     bool readTouchKey(bool& pressed) const;
 
     FileDescriptor m_fd;
