@@ -16,6 +16,10 @@ struct TouchAxis {
     bool hasRange() const {
         return maximum > minimum;
     }
+
+    qreal normalized(int value) const {
+        return (value - minimum) / qreal(maximum - minimum);
+    }
 };
 
 struct TouchCapabilities {
@@ -34,10 +38,13 @@ struct TouchContact {
     int y = 0;
     int pressure = 0;
     Qt::TouchPointState state = Qt::TouchPointReleased;
-    // Includes contacts awaiting delivery of their release event.
-    bool active = false;
     bool xKnown = false;
     bool yKnown = false;
+
+    // Retain the tracking ID through the frame that delivers its release.
+    bool active() const {
+        return trackingId >= 0;
+    }
 };
 
 struct TouchSnapshot {
@@ -46,10 +53,3 @@ struct TouchSnapshot {
     bool touchKeyDown = false;
     bool discardUntilRelease = false;
 };
-
-namespace TouchEvent {
-// Stable Linux ABI values, also usable with the device SDK's older headers.
-constexpr unsigned Slot = 0x2f;
-constexpr unsigned Pressure = 0x3a;
-constexpr unsigned Dropped = 3;
-}

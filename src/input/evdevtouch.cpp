@@ -210,23 +210,13 @@ void EvdevTouch::handleEvent(const input_event& event) {
         }
         return;
     }
-    if (m_decoder.handleEvent(event)) {
-        reportFrame(m_decoder.takeFrame());
-    }
+    reportFrame(m_decoder.handleEvent(event));
 }
 
 QPointF EvdevTouch::normalizedPosition(const TouchContact& contact) const {
     const TouchCapabilities& capabilities = m_device.capabilities();
-    qreal normalizedX = qBound<qreal>(
-        0,
-        (contact.x - capabilities.x.minimum) /
-            qreal(capabilities.x.maximum - capabilities.x.minimum),
-        1);
-    qreal normalizedY = qBound<qreal>(
-        0,
-        (contact.y - capabilities.y.minimum) /
-            qreal(capabilities.y.maximum - capabilities.y.minimum),
-        1);
+    qreal normalizedX = qBound<qreal>(0, capabilities.x.normalized(contact.x), 1);
+    qreal normalizedY = qBound<qreal>(0, capabilities.y.normalized(contact.y), 1);
     if (m_swapXY) {
         qSwap(normalizedX, normalizedY);
     }
@@ -258,8 +248,7 @@ void EvdevTouch::reportFrame(const QVector<TouchContact>& contacts) {
         if (contact.state == Qt::TouchPointReleased) {
             point.pressure = 0;
         } else if (pressure.hasRange()) {
-            point.pressure =
-                (contact.pressure - pressure.minimum) / qreal(pressure.maximum - pressure.minimum);
+            point.pressure = pressure.normalized(contact.pressure);
         } else {
             point.pressure = 1;
         }
