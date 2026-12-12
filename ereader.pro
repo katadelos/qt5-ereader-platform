@@ -26,6 +26,7 @@ SOURCES = src/display/displaybuffer.cpp \
     src/display/refreshwaiter.cpp \
     src/ereaderintegration.cpp \
     src/ereadernativeinterface.cpp \
+    src/input/evdev.cpp \
     src/input/evdevbuttons.cpp \
     src/input/evdevtouch.cpp \
     src/input/touchdevice.cpp \
@@ -42,6 +43,7 @@ HEADERS = src/display/displaybuffer.h \
     src/display/refreshscheduler.h \
     src/display/refreshwaiter.h \
     src/ereaderintegration.h \
+    src/input/evdev.h \
     src/input/evdevbuttons.h \
     src/input/evdevtouch.h \
     src/input/touchdevice.h \

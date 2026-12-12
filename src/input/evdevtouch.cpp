@@ -1,15 +1,15 @@
 #include "evdevtouch.h"
 
+#include "evdev.h"
+
 #include <QDebug>
 #include <QSocketNotifier>
 #include <QTouchDevice>
 #include <cstring>
 #include <linux/fb.h>
-#include <linux/input.h>
 #include <qpa/qwindowsysteminterface.h>
 
 namespace {
-constexpr int InputBatchSize = 32;
 constexpr int TouchAreaSize = 8;
 }
 
@@ -155,9 +155,9 @@ bool EvdevTouch::synchronize() {
 
 void EvdevTouch::readEvents() {
     emit aboutToReadTouch();
-    input_event events[InputBatchSize];
+    Evdev::EventBatch events;
     while (reading()) {
-        const int count = m_device.readEvents(events, InputBatchSize);
+        const int count = Evdev::readEvents(m_device.fd(), events);
         if (count == 0) {
             return;
         }
@@ -184,7 +184,7 @@ bool EvdevTouch::setSuspended(bool suspended) {
     m_decoder.reset();
     m_lifecycle = suspended ? Lifecycle::Suspended : Lifecycle::Reading;
     // Drop queued input and the PIN/unlock gesture before rejoining the app.
-    if (!m_device.discardEvents() || (!suspended && !synchronize())) {
+    if (!Evdev::discardEvents(m_device.fd()) || (!suspended && !synchronize())) {
         stopInput();
         return false;
     }
@@ -193,7 +193,7 @@ bool EvdevTouch::setSuspended(bool suspended) {
 }
 
 void EvdevTouch::handleEvent(const input_event& event) {
-    if (event.type == EV_SYN && event.code == TouchEvent::Dropped) {
+    if (event.type == EV_SYN && event.code == Evdev::Dropped) {
         cancelTouch();
         m_decoder.reset();
         m_lifecycle = Lifecycle::Recovering;

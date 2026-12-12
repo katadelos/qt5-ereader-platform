@@ -1,24 +1,19 @@
 #include "evdevbuttons.h"
 
+#include "evdev.h"
+
 #include <QDir>
 #include <QGuiApplication>
 #include <QSocketNotifier>
 #include <QVariant>
 #include <QWindow>
-#include <cerrno>
 #include <fcntl.h>
-#include <linux/input.h>
 #include <qpa/qwindowsysteminterface.h>
-#include <sys/ioctl.h>
-#include <unistd.h>
 
 namespace {
-constexpr int InputBatchSize = 32;
 // KOReader's Kobo mapping: top and bottom with the Forma buttons on the right.
 constexpr unsigned PageBack = 193;
 constexpr unsigned PageForward = 194;
-// The numeric event is stable; older Kobo kernel headers omit its name.
-constexpr unsigned DroppedReport = 3;
 }
 
 EvdevButtons::EvdevButtons(const FBInkState& state, QObject* parent) : QObject(parent) {
@@ -48,13 +43,9 @@ bool EvdevButtons::openDevice(const QString& path) {
         return false;
     }
 
-    constexpr unsigned bitsPerWord = sizeof(unsigned long) * 8;
-    unsigned long keys[(KEY_CNT + bitsPerWord - 1) / bitsPerWord] = {};
-    const auto hasKey = [&keys](unsigned key) {
-        return ((keys[key / bitsPerWord] >> (key % bitsPerWord)) & 1UL) != 0;
-    };
-    if (ioctl(deviceFd, EVIOCGBIT(EV_KEY, sizeof(keys)), keys) < 0 || !hasKey(PageBack) ||
-        !hasKey(PageForward) || hasKey(KEY_A)) {
+    Evdev::KeyBits keys;
+    if (!keys.readCapabilities(deviceFd, EV_KEY) || !keys.contains(PageBack) ||
+        !keys.contains(PageForward) || keys.contains(KEY_A)) {
         return false;
     }
 
@@ -71,18 +62,15 @@ void EvdevButtons::setScreenState(const FBInkState& state) {
 
 void EvdevButtons::readEvents() {
     emit aboutToReadButtons();
-    input_event events[InputBatchSize];
-    const ssize_t count = read(m_fd.get(), events, sizeof(events));
-    if (count <= 0 || count % sizeof(input_event) != 0) {
-        if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
-            return;
-        }
+    Evdev::EventBatch events;
+    const int count = Evdev::readEvents(m_fd.get(), events);
+    if (count < 0) {
         m_notifier->setEnabled(false);
         m_fd.reset();
         qWarning("ereader.buttons: input device disconnected or unreadable");
         return;
     }
-    for (ssize_t index = 0; index < count / static_cast<ssize_t>(sizeof(input_event)); ++index) {
+    for (int index = 0; index < count; ++index) {
         handleEvent(events[index]);
     }
 }
@@ -92,14 +80,12 @@ void EvdevButtons::setSuspended(bool suspended) {
         return;
     }
     m_notifier->setEnabled(!suspended);
-    input_event events[InputBatchSize];
-    while (read(m_fd.get(), events, sizeof(events)) > 0) {
-    }
+    Evdev::discardEvents(m_fd.get());
     m_discardUntilReport = false;
 }
 
 void EvdevButtons::handleEvent(const input_event& event) {
-    if (event.type == EV_SYN && event.code == DroppedReport) {
+    if (event.type == EV_SYN && event.code == Evdev::Dropped) {
         m_discardUntilReport = true;
         return;
     }
