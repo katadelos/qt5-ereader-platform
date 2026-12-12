@@ -14,9 +14,10 @@ public:
     bool resetShadow(bool inverted);
     bool configurePalette(int levels);
     void composeOutput(const QRegion& region);
+    QRect refreshableRegion(const QRect& region) const;
     QRect changedBoundingRect(const QRect& region) const;
     QRegion changedRegion(const QRegion& region) const;
-    void updateFramebufferShadow(const QRegion& region);
+    void updateShadow(const QRect& region);
     int copyOutputToFramebuffer(const QRegion& region, bool inverted);
 
     const QImage& composite() const {

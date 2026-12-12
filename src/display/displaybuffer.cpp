@@ -1,47 +1,9 @@
 #include "displaybuffer.h"
 
+#include "platformarguments.h"
+
 #include <QPainter>
 #include <cstring>
-#include <utility>
-
-namespace {
-constexpr int GrayscaleLevels = 256;
-constexpr int MaximumGray = GrayscaleLevels - 1;
-
-std::pair<int, int> changedRowSpan(
-    const unsigned char* current,
-    const unsigned char* previous,
-    int pixelCount,
-    int bytesPerPixel) {
-    int first = 0;
-    int last = pixelCount - 1;
-    if (bytesPerPixel == 1) {
-        // Avoid a variable-size memcmp call for every grayscale pixel.
-        while (first < pixelCount && current[first] == previous[first]) {
-            ++first;
-        }
-        while (last > first && current[last] == previous[last]) {
-            --last;
-        }
-    } else {
-        while (first < pixelCount && std::memcmp(
-                                         current + first * bytesPerPixel,
-                                         previous + first * bytesPerPixel,
-                                         static_cast<std::size_t>(bytesPerPixel)) == 0) {
-            ++first;
-        }
-        while (last > first && std::memcmp(
-                                   current + last * bytesPerPixel,
-                                   previous + last * bytesPerPixel,
-                                   static_cast<std::size_t>(bytesPerPixel)) == 0) {
-            --last;
-        }
-    }
-
-    return {first, last};
-}
-
-}
 
 bool DisplayBuffer::reset(bool inverted) {
     QImage output = m_framebuffer.snapshot(inverted);
@@ -65,21 +27,21 @@ bool DisplayBuffer::resetShadow(bool inverted) {
 }
 
 bool DisplayBuffer::configurePalette(int levels) {
+    if (!PlatformOptions::validPaletteLevels(levels)) {
+        return false;
+    }
+    m_paletteLevels = levels;
     if (levels == 0) {
-        m_paletteLevels = 0;
         m_paletteLut.clear();
         return true;
     }
-    if (levels < 2 || levels > GrayscaleLevels) {
-        return false;
-    }
 
-    m_paletteLevels = levels;
-    m_paletteLut.resize(GrayscaleLevels);
-    for (int value = 0; value < GrayscaleLevels; ++value) {
-        const int index = (value * (levels - 1) + 127) / MaximumGray;
-        m_paletteLut[value] =
-            static_cast<quint8>((index * MaximumGray + (levels - 1) / 2) / (levels - 1));
+    constexpr int MaximumGray = PlatformOptions::GrayscaleLevels - 1;
+    const int steps = levels - 1;
+    m_paletteLut.resize(PlatformOptions::GrayscaleLevels);
+    for (int value = 0; value <= MaximumGray; ++value) {
+        const int index = (value * steps + MaximumGray / 2) / MaximumGray;
+        m_paletteLut[value] = static_cast<quint8>((index * MaximumGray + steps / 2) / steps);
     }
     return true;
 }
@@ -111,6 +73,22 @@ void DisplayBuffer::composeOutput(const QRegion& region) {
     }
 }
 
+QRect DisplayBuffer::refreshableRegion(const QRect& region) const {
+    const QRect clipped = region.intersected(geometry());
+    if (clipped.isEmpty()) {
+        return {};
+    }
+
+    // MTK Kobo drivers can shift or clip unaligned updates. Expand outwards
+    // to the eight-pixel grid before copying, submitting and tracking pixels.
+    constexpr int Alignment = 8;
+    const int left = (clipped.left() / Alignment) * Alignment;
+    const int top = (clipped.top() / Alignment) * Alignment;
+    const int right = ((clipped.right() / Alignment) + 1) * Alignment;
+    const int bottom = ((clipped.bottom() / Alignment) + 1) * Alignment;
+    return QRect(left, top, right - left, bottom - top).intersected(geometry());
+}
+
 QRect DisplayBuffer::changedBoundingRect(const QRect& region) const {
     const QRect clipped = region.intersected(geometry());
     if (clipped.isEmpty() || m_output.isNull() || m_shadow.isNull()) {
@@ -119,31 +97,30 @@ QRect DisplayBuffer::changedBoundingRect(const QRect& region) const {
 
     const int bytesPerPixel = m_output.depth() / 8;
     const int rowBytes = clipped.width() * bytesPerPixel;
-    int left = clipped.right() + 1;
-    int right = clipped.left() - 1;
-    int top = clipped.bottom() + 1;
-    int bottom = clipped.top() - 1;
-
+    const int offset = clipped.left() * bytesPerPixel;
+    QRect bounds;
     for (int row = clipped.top(); row <= clipped.bottom(); ++row) {
-        const unsigned char* current = m_output.constScanLine(row) + clipped.left() * bytesPerPixel;
-        const unsigned char* previous =
-            m_shadow.constScanLine(row) + clipped.left() * bytesPerPixel;
+        const auto* current = m_output.constScanLine(row) + offset;
+        const auto* previous = m_shadow.constScanLine(row) + offset;
         if (std::memcmp(current, previous, static_cast<std::size_t>(rowBytes)) == 0) {
             continue;
         }
 
-        const auto span = changedRowSpan(current, previous, clipped.width(), bytesPerPixel);
-
-        left = qMin(left, clipped.left() + span.first);
-        right = qMax(right, clipped.left() + span.second);
-        top = qMin(top, row);
-        bottom = row;
+        // At least one byte differs. Convert the first and last differing
+        // bytes back to whole pixels, including packed RGB formats.
+        int first = 0;
+        int last = rowBytes - 1;
+        while (current[first] == previous[first]) {
+            ++first;
+        }
+        while (current[last] == previous[last]) {
+            --last;
+        }
+        const int left = clipped.left() + first / bytesPerPixel;
+        const int right = clipped.left() + last / bytesPerPixel;
+        bounds |= QRect(left, row, right - left + 1, 1);
     }
-
-    if (right < left || bottom < top) {
-        return {};
-    }
-    return QRect(QPoint(left, top), QPoint(right, bottom));
+    return bounds;
 }
 
 QRegion DisplayBuffer::changedRegion(const QRegion& region) const {
@@ -157,24 +134,13 @@ QRegion DisplayBuffer::changedRegion(const QRegion& region) const {
     return changed;
 }
 
-void DisplayBuffer::updateFramebufferShadow(const QRegion& region) {
-    if (region.isEmpty()) {
-        return;
-    }
-
+void DisplayBuffer::updateShadow(const QRect& region) {
     const int bytesPerPixel = m_output.depth() / 8;
-    for (const QRect& rect : region) {
-        const QRect clipped = rect.intersected(geometry());
-        if (clipped.isEmpty()) {
-            continue;
-        }
-        const std::size_t rowBytes = static_cast<std::size_t>(clipped.width() * bytesPerPixel);
-        for (int row = clipped.top(); row <= clipped.bottom(); ++row) {
-            unsigned char* destination = m_shadow.scanLine(row) + clipped.left() * bytesPerPixel;
-            const unsigned char* source =
-                m_output.constScanLine(row) + clipped.left() * bytesPerPixel;
-            std::memcpy(destination, source, rowBytes);
-        }
+    const int offset = region.left() * bytesPerPixel;
+    const auto rowBytes = static_cast<std::size_t>(region.width() * bytesPerPixel);
+    for (int row = region.top(); row <= region.bottom(); ++row) {
+        std::memcpy(
+            m_shadow.scanLine(row) + offset, m_output.constScanLine(row) + offset, rowBytes);
     }
 }
 
