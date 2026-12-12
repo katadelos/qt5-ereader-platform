@@ -19,6 +19,15 @@ public:
         : m_fd(descriptor), m_markers(markers), m_kind(kind) {}
 
     static int waitForLegacyUpdate(int descriptor);
+
+    Kind kind() const {
+        return m_kind;
+    }
+
+    const QVector<uint32_t>& markers() const {
+        return m_markers;
+    }
+
     int result = 0;
 
 protected:

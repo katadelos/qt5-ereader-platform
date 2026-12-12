@@ -54,14 +54,12 @@ signals:
     void settled();
 
 private:
-    bool satisfied(UpdateFence fence) const;
+    void beginWait(RefreshWaiter::Kind kind, const QVector<uint32_t>& markers);
     bool collect();
     Framebuffer& m_framebuffer;
     std::unique_ptr<RefreshWaiter> m_waiter;
     QVector<uint32_t> m_markers;
     QVector<SourceUpdate> m_sources;
-    QVector<uint32_t> m_waitMarkers;
-    UpdateFence m_waitFence = UpdateFence::None;
     bool m_legacyPending = false;
     int m_error = 0;
 };
