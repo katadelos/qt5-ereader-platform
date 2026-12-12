@@ -26,5 +26,11 @@ struct PlatformOptions {
     StartupRotation rotation = StartupRotation::Unchanged;
     TouchOptions touch;
 
+    static constexpr int GrayscaleLevels = 256;
+
+    static bool validPaletteLevels(int levels) {
+        return levels == 0 || (levels >= 2 && levels <= GrayscaleLevels);
+    }
+
     static bool parse(const QStringList& arguments, PlatformOptions& options, QString& error);
 };

@@ -1,7 +1,21 @@
 #include "platformarguments.h"
 
 namespace {
-constexpr int GrayscaleLevels = 256;
+// Flags accumulate across repeated options. For a setting, the first
+// explicit assignment wins, including an empty value.
+bool enabled(const QStringList& arguments, const QString& name) {
+    return arguments.contains(name) || arguments.contains(name + QStringLiteral("=1"));
+}
+
+QString firstValue(const QStringList& arguments, const QString& name) {
+    const QString prefix = name + QLatin1Char('=');
+    for (const auto& argument : arguments) {
+        if (argument.startsWith(prefix)) {
+            return argument.mid(prefix.size());
+        }
+    }
+    return {};
+}
 
 bool parsePalette(const QString& value, int& result, QString& error) {
     if (value.isEmpty()) {
@@ -9,7 +23,7 @@ bool parsePalette(const QString& value, int& result, QString& error) {
     }
     bool valid = false;
     result = value.toInt(&valid);
-    if (!valid || (result != 0 && (result < 2 || result > GrayscaleLevels))) {
+    if (!valid || !PlatformOptions::validPaletteLevels(result)) {
         error = QStringLiteral("palette must be disabled (0) or contain 2 to 256 levels");
         return false;
     }
@@ -40,48 +54,22 @@ bool parseRotation(const QString& value, StartupRotation& result, QString& error
 
 bool PlatformOptions::parse(
     const QStringList& arguments, PlatformOptions& options, QString& error) {
-    PlatformOptions parsed;
-    bool paletteSpecified = false;
-    bool rotationSpecified = false;
-    bool deviceSpecified = false;
     error.clear();
-
-    for (const QString& argument : arguments) {
-        const int separator = argument.indexOf(QLatin1Char('='));
-        const bool hasValue = separator >= 0;
-        const QString name = hasValue ? argument.left(separator) : argument;
-        const QString value = hasValue ? argument.mid(separator + 1) : QString();
-        const bool enabled = !hasValue || value == QStringLiteral("1");
-
-        if (name == QStringLiteral("debug")) {
-            parsed.debug |= enabled;
-        } else if (name == QStringLiteral("touch_debug")) {
-            parsed.touch.debug |= enabled;
-        } else if (name == QStringLiteral("touchscreen_transform_explicit")) {
-            parsed.touch.transformExplicit |= enabled;
-        } else if (name == QStringLiteral("touchscreen_swap_xy")) {
-            parsed.touch.swapXY |= enabled;
-        } else if (name == QStringLiteral("touchscreen_invert_x")) {
-            parsed.touch.invertX |= enabled;
-        } else if (name == QStringLiteral("touchscreen_invert_y")) {
-            parsed.touch.invertY |= enabled;
-        } else if (name == QStringLiteral("touchscreen_device") && hasValue && !deviceSpecified) {
-            parsed.touch.device = value;
-            deviceSpecified = true;
-        } else if (name == QStringLiteral("palette") && hasValue && !paletteSpecified) {
-            paletteSpecified = true;
-            if (!parsePalette(value, parsed.paletteLevels, error)) {
-                return false;
-            }
-        } else if (name == QStringLiteral("rotation") && hasValue && !rotationSpecified) {
-            rotationSpecified = true;
-            if (!parseRotation(value, parsed.rotation, error)) {
-                return false;
-            }
-        }
+    PlatformOptions parsed;
+    if (!parsePalette(
+            firstValue(arguments, QStringLiteral("palette")), parsed.paletteLevels, error) ||
+        !parseRotation(firstValue(arguments, QStringLiteral("rotation")), parsed.rotation, error)) {
+        return false;
     }
 
-    parsed.touch.debug |= parsed.debug;
+    parsed.debug = enabled(arguments, QStringLiteral("debug"));
+    parsed.touch.debug = parsed.debug || enabled(arguments, QStringLiteral("touch_debug"));
+    parsed.touch.device = firstValue(arguments, QStringLiteral("touchscreen_device"));
+    parsed.touch.transformExplicit =
+        enabled(arguments, QStringLiteral("touchscreen_transform_explicit"));
+    parsed.touch.swapXY = enabled(arguments, QStringLiteral("touchscreen_swap_xy"));
+    parsed.touch.invertX = enabled(arguments, QStringLiteral("touchscreen_invert_x"));
+    parsed.touch.invertY = enabled(arguments, QStringLiteral("touchscreen_invert_y"));
     options = parsed;
     return true;
 }
